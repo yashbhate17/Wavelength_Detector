@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPECTRA-01 — Wavelength Estimator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0a0d0f;
+    --panel: #12171a;
+    --panel-2: #161c1f;
+    --border: #232b2f;
+    --phosphor: #6fffb0;
+    --phosphor-dim: #2f6b52;
+    --amber: #ffad4a;
+    --text: #cfe0dd;
+    --muted: #7c8a8f;
+    --danger: #ff6b5b;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background: radial-gradient(ellipse at top, #0d1214 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family:'IBM Plex Mono', monospace;
+    min-height:100vh;
+    display:flex;
+    align-items:flex-start;
+    justify-content:center;
+    padding: 32px 16px 64px;
+  }
+  .console{
+    width:100%;
+    max-width:720px;
+  }
+  .console-head{
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-end;
+    margin-bottom:18px;
+    border-bottom:1px solid var(--border);
+    padding-bottom:14px;
+  }
+  .console-head h1{
+    font-family:'Space Grotesk', sans-serif;
+    font-weight:700;
+    font-size:22px;
+    letter-spacing:0.5px;
+    margin:0;
+    color:#e8f5f1;
+  }
+  .console-head .unit-id{
+    font-size:11px;
+    color:var(--muted);
+    letter-spacing:1.5px;
+  }
+  .status-dot{
+    display:inline-block;
+    width:8px;height:8px;
+    border-radius:50%;
+    background:var(--danger);
+    margin-right:6px;
+    box-shadow:0 0 6px var(--danger);
+    transition: background .2s, box-shadow .2s;
+  }
+  .status-dot.live{
+    background:var(--phosphor);
+    box-shadow:0 0 8px var(--phosphor);
+  }
+
+  .panel{
+    background:linear-gradient(180deg,var(--panel),var(--panel-2));
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:18px;
+    margin-bottom:16px;
+  }
+  .panel-label{
+    font-size:10px;
+    letter-spacing:2px;
+    color:var(--muted);
+    margin:0 0 10px;
+    text-transform:uppercase;
+  }
+
+  .feed-wrap{
+    position:relative;
+    width:100%;
+    aspect-ratio: 4/3;
+    background:#000;
+    border-radius:6px;
+    overflow:hidden;
+    border:1px solid #1c2226;
+  }
+  video{
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    display:block;
+    cursor:crosshair;
+    transform: scaleX(-1);
+  }
+  .crosshair{
+    position:absolute;
+    width:34px;height:34px;
+    left:50%;top:50%;
+    transform:translate(-50%,-50%);
+    pointer-events:none;
+    border:1px solid var(--phosphor);
+    box-shadow:0 0 10px rgba(111,255,176,0.4);
+  }
+  .crosshair::before,.crosshair::after{
+    content:'';
+    position:absolute;
+    background:var(--phosphor);
+  }
+  .crosshair::before{ width:1px; height:8px; left:50%; top:-9px; transform:translateX(-50%); }
+  .crosshair::after{ width:1px; height:8px; left:50%; bottom:-9px; transform:translateX(-50%); }
+
+  .feed-hint{
+    position:absolute;
+    bottom:8px;left:8px;
+    font-size:10px;
+    color:var(--muted);
+    background:rgba(0,0,0,0.5);
+    padding:3px 7px;
+    border-radius:4px;
+    letter-spacing:0.5px;
+  }
+
+  .no-signal{
+    position:absolute;
+    inset:0;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-direction:column;
+    gap:10px;
+    color:var(--muted);
+    font-size:12px;
+    text-align:center;
+    padding:20px;
+  }
+
+  button{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12px;
+    letter-spacing:1px;
+    text-transform:uppercase;
+    background:var(--panel-2);
+    color:var(--phosphor);
+    border:1px solid var(--phosphor-dim);
+    padding:10px 16px;
+    border-radius:6px;
+    cursor:pointer;
+    transition: all .15s;
+  }
+  button:hover{ background:#1a2b23; border-color:var(--phosphor); }
+  button:active{ transform: translateY(1px); }
+  button:disabled{ opacity:0.35; cursor:not-allowed; }
+  button.secondary{ color:var(--amber); border-color:#7a5324; }
+  button.secondary:hover{ background:#2a2013; border-color:var(--amber); }
+
+  .controls-row{
+    display:flex;
+    gap:10px;
+    margin-top:14px;
+    flex-wrap:wrap;
+  }
+
+  /* Readout */
+  .readout-row{
+    display:flex;
+    gap:16px;
+    align-items:center;
+  }
+  .readout-main{
+    flex:1;
+    display:flex;
+    flex-direction:column;
+    align-items:flex-start;
+  }
+  .readout-value{
+    font-size:56px;
+    font-weight:600;
+    line-height:1;
+    color:var(--phosphor);
+    text-shadow:0 0 18px rgba(111,255,176,0.35);
+    letter-spacing:1px;
+    font-variant-numeric: tabular-nums;
+  }
+  .readout-value .unit{
+    font-size:20px;
+    color:var(--phosphor-dim);
+    margin-left:8px;
+  }
+  .readout-sub{
+    font-size:11px;
+    color:var(--muted);
+    margin-top:6px;
+    letter-spacing:0.5px;
+  }
+  .swatch{
+    width:64px;height:64px;
+    border-radius:8px;
+    border:1px solid var(--border);
+    flex-shrink:0;
+    box-shadow: inset 0 0 20px rgba(0,0,0,0.3);
+  }
+  .rgb-readout{
+    font-size:10px;
+    color:var(--muted);
+    margin-top:8px;
+    text-align:center;
+  }
+
+  /* Spectrum bar */
+  .spectrum-bar-wrap{
+    position:relative;
+    margin-top:10px;
+  }
+  .spectrum-bar{
+    height:22px;
+    border-radius:4px;
+    background: linear-gradient(to right,
+      #6b00b8 0%, #4b0fd6 6%, #2d3bff 12%, #0080ff 18%,
+      #00c8ff 24%, #00e8c8 30%, #00e88a 36%, #4be800 46%,
+      #8cff00 52%, #d4ff00 58%, #ffe000 64%, #ffb000 70%,
+      #ff7000 76%, #ff3c00 82%, #ff1a1a 88%, #b30000 96%, #4a0000 100%);
+    position:relative;
+    border:1px solid #000;
+  }
+  .tick{
+    position:absolute;
+    top:22px;
+    font-size:9px;
+    color:var(--muted);
+    transform:translateX(-50%);
+  }
+  .tick::before{
+    content:'';
+    position:absolute;
+    top:-22px;
+    left:50%;
+    width:1px;
+    height:4px;
+    background:var(--muted);
+  }
+  .pointer{
+    position:absolute;
+    top:-9px;
+    width:2px;
+    height:38px;
+    background:#fff;
+    box-shadow:0 0 8px #fff, 0 0 16px var(--phosphor);
+    transform:translateX(-50%);
+    transition: left .12s linear;
+    display:none;
+  }
+  .pointer::before{
+    content:'';
+    position:absolute;
+    top:-6px;
+    left:50%;
+    width:0;height:0;
+    transform:translateX(-50%);
+    border-left:5px solid transparent;
+    border-right:5px solid transparent;
+    border-top:6px solid #fff;
+  }
+
+  .notes{
+    font-size:11px;
+    color:var(--muted);
+    line-height:1.6;
+    border-top:1px solid var(--border);
+    padding-top:14px;
+    margin-top:4px;
+  }
+  .notes b{ color:var(--amber); font-weight:600; }
+
+  @media (max-width:480px){
+    .readout-value{ font-size:40px; }
+    .readout-row{ flex-direction:column; align-items:flex-start; }
+    .swatch{ align-self:flex-start; }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .pointer{ transition:none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="console">
+
+  <div class="console-head">
+    <div>
+      <h1>SPECTRA&#8209;01</h1>
+      <div class="unit-id"><span class="status-dot" id="statusDot"></span><span id="statusText">NO SIGNAL</span></div>
+    </div>
+    <div class="unit-id">RGB&#8594;&#955; ESTIMATOR</div>
+  </div>
+
+  <div class="panel">
+    <p class="panel-label">Camera Feed &mdash; click to move sample point</p>
+    <div class="feed-wrap" id="feedWrap">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="crosshair" id="crosshair"></div>
+      <div class="feed-hint" id="feedHint" style="display:none;">sampling 7&times;7px region</div>
+      <div class="no-signal" id="noSignalOverlay">
+        <div>CAMERA OFFLINE</div>
+        <div style="font-size:10px;">start the feed to begin sampling</div>
+      </div>
+    </div>
+    <div class="controls-row">
+      <button id="startBtn">Start Camera</button>
+      <button id="pauseBtn" class="secondary" disabled>Pause Sampling</button>
+      <button id="flipBtn" class="secondary" disabled>Switch Camera</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <p class="panel-label">Readout</p>
+    <div class="readout-row">
+      <div class="readout-main">
+        <div class="readout-value"><span id="wlValue">&mdash;&mdash;&mdash;</span><span class="unit">nm</span></div>
+        <div class="readout-sub" id="wlSub">awaiting signal</div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:center;">
+        <div class="swatch" id="swatch"></div>
+        <div class="rgb-readout" id="rgbReadout">R&mdash; G&mdash; B&mdash;</div>
+      </div>
+    </div>
+
+    <div class="spectrum-bar-wrap">
+      <div class="spectrum-bar" id="spectrumBar">
+        <div class="pointer" id="pointer"></div>
+      </div>
+      <div class="tick" style="left:5%">400</div>
+      <div class="tick" style="left:17.5%">450</div>
+      <div class="tick" style="left:30%">500</div>
+      <div class="tick" style="left:42.5%">550</div>
+      <div class="tick" style="left:55%">600</div>
+      <div class="tick" style="left:67.5%">650</div>
+      <div class="tick" style="left:80%">700</div>
+      <div class="tick" style="left:92.5%">750</div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <b>How to read it:</b> point the camera at a single saturated color source &mdash; a laser pointer, a colored LED, a phone screen showing a solid color, or a flashlight through colored film. Click anywhere on the video to move the sample crosshair.<br><br>
+    <b>Limitations:</b> this estimates the closest visible wavelength to the color your webcam sensor reports, using its RGB output. Webcams auto white-balance and color-correct, so this is a rough approximation (typically within ~10&ndash;20nm on clean sources), not a calibrated spectrometer reading. Low-saturation, dim, or mixed/white light won't map to a meaningful single wavelength &mdash; the readout will flag this rather than guess.
+  </div>
+
+</div>
+
+<script>
+(function(){
+  const video = document.getElementById('video');
+  const startBtn = document.getElementById('startBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const flipBtn = document.getElementById('flipBtn');
+  const crosshair = document.getElementById('crosshair');
+  const feedWrap = document.getElementById('feedWrap');
+  const feedHint = document.getElementById('feedHint');
+  const noSignalOverlay = document.getElementById('noSignalOverlay');
+  const wlValue = document.getElementById('wlValue');
+  const wlSub = document.getElementById('wlSub');
+  const swatch = document.getElementById('swatch');
+  const rgbReadout = document.getElementById('rgbReadout');
+  const pointer = document.getElementById('pointer');
+  const statusDot = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  let stream = null;
+  let sampling = false;
+  let rafId = null;
+  let lastSampleTime = 0;
+  let sampleNorm = { x: 0.5, y: 0.5 }; // normalized position in displayed (mirrored) video
+  let facingMode = 'user';
+
+  // ---- Build wavelength -> RGB lookup table (Bruton's approximation) ----
+  function wavelengthToRGB(wl){
+    let r=0,g=0,b=0;
+    if (wl>=380 && wl<440){ r=-(wl-440)/(440-380); g=0; b=1; }
+    else if (wl>=440 && wl<490){ r=0; g=(wl-440)/(490-440); b=1; }
+    else if (wl>=490 && wl<510){ r=0; g=1; b=-(wl-510)/(510-490); }
+    else if (wl>=510 && wl<580){ r=(wl-510)/(580-510); g=1; b=0; }
+    else if (wl>=580 && wl<645){ r=1; g=-(wl-645)/(645-580); b=0; }
+    else if (wl>=645 && wl<=780){ r=1; g=0; b=0; }
+
+    let factor;
+    if (wl>=380 && wl<420) factor = 0.3 + 0.7*(wl-380)/(420-380);
+    else if (wl>=420 && wl<701) factor = 1.0;
+    else if (wl>=701 && wl<=780) factor = 0.3 + 0.7*(780-wl)/(780-700);
+    else factor = 0.0;
+
+    const gamma = 0.8, maxI = 255;
+    const adjust = c => c===0 ? 0 : Math.round(maxI * Math.pow(c*factor, gamma));
+    return [adjust(r), adjust(g), adjust(b)];
+  }
+
+  const table = [];
+  for (let wl=380; wl<=780; wl++){
+    const [r,g,b] = wavelengthToRGB(wl);
+    table.push({ wl, r, g, b });
+  }
+
+  function nearestWavelength(r,g,b){
+    let best = null, bestDist = Infinity;
+    for (const entry of table){
+      const dr = entry.r-r, dg = entry.g-g, db = entry.b-b;
+      const dist = dr*dr + dg*dg + db*db;
+      if (dist < bestDist){ bestDist = dist; best = entry; }
+    }
+    return best;
+  }
+
+  function rgbToHsl(r,g,b){
+    r/=255; g/=255; b/=255;
+    const max=Math.max(r,g,b), min=Math.min(r,g,b);
+    let h=0,s=0; const l=(max+min)/2;
+    const d=max-min;
+    if (d!==0){
+      s = l>0.5 ? d/(2-max-min) : d/(max+min);
+      switch(max){
+        case r: h=(g-b)/d + (g<b?6:0); break;
+        case g: h=(b-r)/d + 2; break;
+        case b: h=(r-g)/d + 4; break;
+      }
+      h/=6;
+    }
+    return [h*360, s, l];
+  }
+
+  // ---- Camera lifecycle ----
+  async function startCamera(){
+    try{
+      if (stream){ stream.getTracks().forEach(t=>t.stop()); }
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode, width:{ideal:640}, height:{ideal:480} },
+        audio:false
+      });
+      video.srcObject = stream;
+      await video.play();
+      noSignalOverlay.style.display = 'none';
+      feedHint.style.display = 'block';
+      startBtn.textContent = 'Restart Camera';
+      pauseBtn.disabled = false;
+      flipBtn.disabled = false;
+      pauseBtn.textContent = 'Pause Sampling';
+      sampling = true;
+      statusDot.classList.add('live');
+      statusText.textContent = 'LIVE';
+      loop();
+    } catch(err){
+      statusText.textContent = 'CAMERA ACCESS DENIED';
+      wlSub.textContent = 'could not access camera: ' + err.message;
+    }
+  }
+
+  function toggleSampling(){
+    sampling = !sampling;
+    pauseBtn.textContent = sampling ? 'Pause Sampling' : 'Resume Sampling';
+    statusDot.classList.toggle('live', sampling);
+    statusText.textContent = sampling ? 'LIVE' : 'PAUSED';
+    if (sampling) loop();
+  }
+
+  function flipCamera(){
+    facingMode = facingMode === 'user' ? 'environment' : 'user';
+    startCamera();
+  }
+
+  feedWrap.addEventListener('click', (e) => {
+    const rect = video.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    sampleNorm = { x: Math.min(Math.max(x,0),1), y: Math.min(Math.max(y,0),1) };
+    crosshair.style.left = (x*100) + '%';
+    crosshair.style.top = (y*100) + '%';
+  });
+
+  function loop(ts){
+    if (!sampling){ return; }
+    if (!ts) ts = performance.now();
+    if (ts - lastSampleTime > 120){ // ~8Hz sampling, plenty for a color readout
+      lastSampleTime = ts;
+      sampleFrame();
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function sampleFrame(){
+    if (video.readyState < 2) return;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return;
+    canvas.width = vw; canvas.height = vh;
+    // video is displayed mirrored (scaleX(-1)); un-mirror the sample x-coordinate
+    ctx.drawImage(video, 0, 0, vw, vh);
+
+    const mirroredX = 1 - sampleNorm.x;
+    const cx = Math.round(mirroredX * vw);
+    const cy = Math.round(sampleNorm.y * vh);
+    const size = 7;
+    const half = Math.floor(size/2);
+    const sx = Math.min(Math.max(cx-half,0), vw-size);
+    const sy = Math.min(Math.max(cy-half,0), vh-size);
+
+    let data;
+    try{
+      data = ctx.getImageData(sx, sy, size, size).data;
+    } catch(e){ return; }
+
+    let r=0,g=0,b=0,n=0;
+    for (let i=0; i<data.length; i+=4){
+      r+=data[i]; g+=data[i+1]; b+=data[i+2]; n++;
+    }
+    r=Math.round(r/n); g=Math.round(g/n); b=Math.round(b/n);
+
+    updateReadout(r,g,b);
+  }
+
+  function updateReadout(r,g,b){
+    swatch.style.background = `rgb(${r},${g},${b})`;
+    rgbReadout.textContent = `R${r} G${g} B${b}`;
+
+    const [h,s,l] = rgbToHsl(r,g,b);
+    const lowSignal = s < 0.18 || l < 0.06 || l > 0.95;
+
+    if (lowSignal){
+      wlValue.textContent = '\u2014\u2014\u2014';
+      wlSub.textContent = 'low saturation \u2014 point at a solid, saturated color source';
+      pointer.style.display = 'none';
+      return;
+    }
+
+    const match = nearestWavelength(r,g,b);
+    wlValue.textContent = match.wl;
+    const pct = ((match.wl - 380) / (780 - 380)) * 100;
+    pointer.style.left = pct + '%';
+    pointer.style.display = 'block';
+    wlSub.textContent = 'closest visible-spectrum match';
+  }
+
+  startBtn.addEventListener('click', startCamera);
+  pauseBtn.addEventListener('click', toggleSampling);
+  flipBtn.addEventListener('click', flipCamera);
+})();
+</script>
+
+</body>
+</html>
